@@ -1,0 +1,6 @@
+aws_region    = "eu-west-1"
+project       = "quantum-portal"
+environment   = "prod"
+instance_type = "t3.micro"
+admin_email   = "admin@portal.test"
+owner         = "allan"

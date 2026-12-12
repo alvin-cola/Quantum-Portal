@@ -1,0 +1,73 @@
+#!/bin/bash
+# EC2 first-boot script (rendered by Terraform). Installs the runtime only;
+# the application itself is delivered later by GitHub Actions through SSM.
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# 1 GB swap: t3.micro has only 1 GB RAM.
+if [ ! -f /swapfile ]; then
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+apt-get update -y
+apt-get install -y nginx sqlite3 unzip curl \
+  php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml \
+  php8.3-curl php8.3-zip php8.3-bcmath php8.3-intl php8.3-gd
+
+# AWS CLI v2 (used by the deploy script); SSM agent ships with Ubuntu AMIs.
+snap install aws-cli --classic || true
+snap start amazon-ssm-agent || true
+
+# PHP limits for 10 MB uploads.
+for ini in /etc/php/8.3/fpm/php.ini /etc/php/8.3/cli/php.ini; do
+  sed -i 's/^upload_max_filesize.*/upload_max_filesize = 12M/' "$ini"
+  sed -i 's/^post_max_size.*/post_max_size = 14M/' "$ini"
+done
+
+# Release layout: /var/www/portal/{releases/<sha>, current -> releases/<sha>, shared}
+mkdir -p /var/www/portal/releases /var/www/portal/shared/database
+mkdir -p /var/www/portal/shared/storage/{app/private,app/public,framework/cache/data,framework/sessions,framework/views,logs}
+touch /var/www/portal/shared/database/database.sqlite
+chown -R www-data:www-data /var/www/portal/shared
+echo '{"region":"${aws_region}"}' > /var/www/portal/shared/region.json
+
+cat > /etc/nginx/sites-available/portal <<'NGINX'
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    root /var/www/portal/current/public;
+    index index.php;
+    client_max_body_size 14M;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    server_tokens off;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+    }
+
+    location ~ /\.(?!well-known) { deny all; }
+}
+NGINX
+ln -sf /etc/nginx/sites-available/portal /etc/nginx/sites-enabled/portal
+rm -f /etc/nginx/sites-enabled/default
+
+# Placeholder page until the first deployment arrives.
+mkdir -p /var/www/portal/placeholder/public
+echo '<h1 style="font-family:sans-serif;color:#b026ff">Quantum Portal: waiting for first deployment</h1>' > /var/www/portal/placeholder/public/index.html
+[ -e /var/www/portal/current ] || ln -sfn /var/www/portal/placeholder /var/www/portal/current
+
+systemctl enable --now php8.3-fpm nginx
+systemctl reload nginx
+touch /var/www/portal/.bootstrap-complete

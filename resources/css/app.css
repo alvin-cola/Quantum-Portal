@@ -1,0 +1,56 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/livewire/src/**/*.blade.php';
+@source '../../storage/framework/views/*.php';
+
+/* Neon purple design tokens */
+@theme {
+    --font-sans: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+    --color-neon: #b026ff;
+    --color-neon-soft: #d48cff;
+    --color-neon-deep: #6a0dad;
+    --color-ink: #0b0712;
+    --color-panel: #140e1f;
+    --color-edge: #2a1f3d;
+    --color-mist: #c9bde0;
+}
+
+@layer base {
+    html { color-scheme: dark; }
+    [x-cloak] { display: none !important; }
+    body { @apply bg-ink text-mist antialiased; }
+    h1, h2, h3 { @apply text-white; }
+    ::selection { background: var(--color-neon); color: white; }
+}
+
+@layer components {
+    .neon-text { color: var(--color-neon-soft); text-shadow: 0 0 12px rgb(176 38 255 / 0.65); }
+    .card {
+        @apply rounded-2xl border border-edge bg-panel p-6 transition duration-200;
+    }
+    .card-hover:hover {
+        border-color: var(--color-neon);
+        box-shadow: 0 0 0 1px rgb(176 38 255 / 0.4), 0 0 28px rgb(176 38 255 / 0.25);
+        transform: translateY(-2px);
+    }
+    .btn-neon {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl bg-neon px-5 py-2.5 font-medium text-white transition;
+        box-shadow: 0 0 18px rgb(176 38 255 / 0.55);
+    }
+    .btn-neon:hover { background: var(--color-neon-soft); box-shadow: 0 0 28px rgb(176 38 255 / 0.85); }
+    .btn-neon:disabled { @apply cursor-not-allowed opacity-50; }
+    .btn-ghost {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl border border-edge px-4 py-2 text-mist transition hover:border-neon hover:text-white;
+    }
+    .input {
+        @apply w-full rounded-xl border border-edge bg-ink px-4 py-2.5 text-white placeholder:text-mist/50 outline-none transition;
+    }
+    .input:focus { border-color: var(--color-neon); box-shadow: 0 0 0 3px rgb(176 38 255 / 0.25); }
+    .chip { @apply rounded-full border border-edge px-3 py-1 text-sm transition hover:border-neon hover:text-white; }
+    .chip-active { @apply border-neon bg-neon/20 text-white; }
+    .label { @apply mb-1 block text-sm font-medium text-mist; }
+    .error { @apply mt-1 text-sm text-pink-400; }
+    .nav-link { @apply rounded-lg px-3 py-2 text-mist transition hover:text-white; }
+    .nav-link-active { @apply text-white; text-shadow: 0 0 10px rgb(176 38 255 / 0.9); }
+}

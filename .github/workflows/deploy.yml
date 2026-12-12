@@ -1,0 +1,232 @@
+# Continuous Deployment: every push (merge) to main is verified by CI,
+# then Terraform applies the infrastructure and the new release is
+# rolled out to EC2 through SSM. Authentication uses GitHub OIDC; there
+# are no AWS access keys stored in this repository or its secrets.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # never interrupt a deployment half-way
+
+env:
+  TF_VERSION: "1.17.3"
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  ci:
+    name: Verify (CI)
+    uses: ./.github/workflows/ci.yml
+
+  infrastructure:
+    name: Provision infrastructure (Terraform)
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      app_url: ${{ steps.out.outputs.app_url }}
+      website_url: ${{ steps.out.outputs.website_url }}
+      instance_id: ${{ steps.out.outputs.instance_id }}
+      resources_bucket: ${{ steps.out.outputs.resources_bucket }}
+      artifacts_bucket: ${{ steps.out.outputs.artifacts_bucket }}
+      param_prefix: ${{ steps.out.outputs.param_prefix }}
+    defaults:
+      run:
+        working-directory: infra/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: deploy-${{ github.run_id }}
+
+      - name: Show assumed identity
+        run: aws sts get-caller-identity
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ env.AWS_REGION }}"
+
+      - name: terraform plan
+        run: terraform plan -input=false -out=tfplan -var="aws_region=${{ env.AWS_REGION }}"
+
+      - name: terraform apply
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: Read outputs
+        id: out
+        run: |
+          for name in app_url resources_website_url instance_id resources_bucket artifacts_bucket param_prefix; do
+            value="$(terraform output -raw "$name")"
+            key="$name"; [ "$name" = "resources_website_url" ] && key="website_url"
+            echo "$key=$value" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    name: Build and deploy application
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ needs.infrastructure.outputs.app_url }}
+    env:
+      APP_URL: ${{ needs.infrastructure.outputs.app_url }}
+      WEBSITE_URL: ${{ needs.infrastructure.outputs.website_url }}
+      INSTANCE_ID: ${{ needs.infrastructure.outputs.instance_id }}
+      RESOURCES_BUCKET: ${{ needs.infrastructure.outputs.resources_bucket }}
+      ARTIFACTS_BUCKET: ${{ needs.infrastructure.outputs.artifacts_bucket }}
+      PARAM_PREFIX: ${{ needs.infrastructure.outputs.param_prefix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set build identifiers
+        run: |
+          echo "SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "VERSION=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, sqlite3, pdo_sqlite, intl, zip, bcmath
+          coverage: none
+
+      - name: Install production PHP dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Build front-end assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package release
+        run: |
+          tar --exclude=./node_modules --exclude=./tests --exclude=./.git \
+              --exclude=./infra --exclude=./.github --exclude=./storage \
+              --exclude=./.env -czf "/tmp/release-$SHA.tgz" .
+          ls -lh "/tmp/release-$SHA.tgz"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: release-${{ github.run_id }}
+
+      - name: Upload release to S3
+        run: aws s3 cp "/tmp/release-$SHA.tgz" "s3://$ARTIFACTS_BUCKET/releases/$SHA.tgz"
+
+      - name: Wait for the server to register with SSM
+        run: |
+          for i in $(seq 1 40); do
+            status="$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+              --query 'InstanceInformationList[0].PingStatus' --output text)"
+            echo "attempt $i: $status"
+            [ "$status" = "Online" ] && exit 0
+            sleep 15
+          done
+          echo "Instance never came online in SSM" && exit 1
+
+      - name: Deploy release through SSM Run Command
+        run: |
+          RELEASE_DIR="/var/www/portal/releases/$SHA-${{ github.run_id }}"
+          cat > /tmp/params.json <<JSON
+          {"commands": [
+            "set -eu",
+            "AWS=\$(command -v aws || echo /snap/bin/aws)",
+            "mkdir -p $RELEASE_DIR",
+            "\$AWS s3 cp s3://$ARTIFACTS_BUCKET/releases/$SHA.tgz /tmp/release-$SHA.tgz --region $AWS_REGION",
+            "tar -xzf /tmp/release-$SHA.tgz -C $RELEASE_DIR",
+            "rm -f /tmp/release-$SHA.tgz",
+            "bash $RELEASE_DIR/deploy/remote-deploy.sh $RELEASE_DIR $SHA $VERSION $APP_URL $RESOURCES_BUCKET $WEBSITE_URL $PARAM_PREFIX $AWS_REGION"
+          ]}
+          JSON
+          COMMAND_ID="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "Deploy $SHA" \
+            --timeout-seconds 900 \
+            --parameters file:///tmp/params.json \
+            --query Command.CommandId --output text)"
+          echo "SSM command: $COMMAND_ID"
+
+          for i in $(seq 1 90); do
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)"
+            echo "attempt $i: $STATUS"
+            case "$STATUS" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut|Cancelling) break ;;
+            esac
+            sleep 10
+          done
+
+          echo "----- remote output -----"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text
+          echo "----- remote errors -----"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text
+          [ "$STATUS" = "Success" ] || { echo "Deployment failed with status $STATUS"; exit 1; }
+
+      - name: Publish status page to the S3 website
+        run: |
+          sed -e "s|\${version}|$VERSION|g" -e "s|\${build_sha}|$SHA|g" -e "s|\${app_url}|$APP_URL|g" \
+            infra/app/templates/status.html.tftpl > /tmp/index.html
+          aws s3 cp /tmp/index.html "s3://$RESOURCES_BUCKET/index.html" --content-type text/html --cache-control "no-cache"
+
+  verify:
+    name: Smoke test the live site
+    needs: [infrastructure, deploy]
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ needs.infrastructure.outputs.app_url }}
+      WEBSITE_URL: ${{ needs.infrastructure.outputs.website_url }}
+    steps:
+      - name: Live /health must report this commit
+        run: |
+          EXPECTED="${GITHUB_SHA::7}"
+          for i in $(seq 1 20); do
+            BODY="$(curl -fsS "$APP_URL/health" || true)"
+            echo "attempt $i: $BODY"
+            if echo "$BODY" | grep -q "\"build_sha\":\"$EXPECTED\""; then
+              echo "Live site is running $EXPECTED"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "Live site is not serving $EXPECTED" && exit 1
+
+      - name: Pages and S3 website respond
+        run: |
+          for path in / /announcements /resources /about /admin/login; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL$path")"
+            echo "$path -> $code"; [ "$code" = "200" ] || exit 1
+          done
+          curl -fsS "$WEBSITE_URL" | grep -q "${GITHUB_SHA::7}"
+
+      - name: Summary
+        run: |
+          {
+            echo "## Deployed ${GITHUB_SHA::7}"
+            echo "- Portal: $APP_URL"
+            echo "- S3 website: $WEBSITE_URL"
+            echo "- Health: $APP_URL/health"
+          } >> "$GITHUB_STEP_SUMMARY"

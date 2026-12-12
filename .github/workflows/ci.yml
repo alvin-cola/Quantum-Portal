@@ -1,0 +1,110 @@
+# Continuous Integration: runs on every pull request and every push.
+# Any failing step stops the run and marks the commit red; deploy.yml
+# calls this workflow first, so a failure here also blocks deployment.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main] # main is covered by deploy.yml, which calls this workflow
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # needed only for the read-only terraform plan below
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.17.3"
+
+jobs:
+  app:
+    name: Application tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, sqlite3, pdo_sqlite, intl, zip, bcmath
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Check code style (Laravel Pint)
+        run: vendor/bin/pint --test
+
+      - name: Run PHPUnit test suite
+        run: php artisan test
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Build front-end assets
+        run: |
+          npm ci
+          npm run build
+
+  terraform:
+    name: Terraform validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt (check formatting)
+        run: terraform fmt -check -recursive -diff infra
+
+      - name: terraform validate (bootstrap stack)
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: terraform validate (app stack)
+        working-directory: infra/app
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Configure AWS credentials (OIDC)
+        if: ${{ vars.AWS_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: ci-plan-${{ github.run_id }}
+
+      - name: terraform plan (preview changes)
+        if: ${{ vars.AWS_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true }}
+        working-directory: infra/app
+        run: |
+          terraform init -input=false -reconfigure -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ vars.AWS_REGION }}"
+          terraform plan -input=false -lock=false -no-color -var="aws_region=${{ vars.AWS_REGION }}" | tee plan.txt
+          {
+            echo '### Terraform plan'
+            echo '```'
+            tail -n 40 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

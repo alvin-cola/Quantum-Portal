@@ -30,3 +30,13 @@ variable "deploy_branch" {
   type        = string
   default     = "main"
 }
+
+variable "github_owner_id" {
+  description = "Numeric GitHub user/org ID (immutable), as it appears in the OIDC sub claim."
+  type        = string
+}
+
+variable "github_repo_id" {
+  description = "Numeric GitHub repository ID (immutable), as it appears in the OIDC sub claim."
+  type        = string
+}

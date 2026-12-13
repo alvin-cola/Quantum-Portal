@@ -1,9 +1,10 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  account_id   = data.aws_caller_identity.current.account_id
-  state_bucket = "${var.project}-tfstate-${local.account_id}"
-  repo         = "${var.github_owner}/${var.github_repo}"
+  account_id    = data.aws_caller_identity.current.account_id
+  state_bucket  = "${var.project}-tfstate-${local.account_id}"
+  repo          = "${var.github_owner}/${var.github_repo}"
+  repo_with_ids = "${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
 }
 
 # ---------------------------------------------------------------------------
@@ -102,6 +103,9 @@ data "aws_iam_policy_document" "github_trust" {
         "repo:${local.repo}:ref:refs/heads/${var.deploy_branch}",
         "repo:${local.repo}:environment:production",
         "repo:${local.repo}:pull_request",
+        "repo:${local.repo_with_ids}:ref:refs/heads/${var.deploy_branch}",
+        "repo:${local.repo_with_ids}:environment:production",
+        "repo:${local.repo_with_ids}:pull_request",
       ]
     }
   }

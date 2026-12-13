@@ -216,7 +216,7 @@ jobs:
 
       - name: Pages and S3 website respond
         run: |
-          for path in / /announcements /resources /about /admin/login; do
+          for path in / /announcements /resources /about /contact /admin/login; do
             code="$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL$path")"
             echo "$path -> $code"; [ "$code" = "200" ] || exit 1
           done

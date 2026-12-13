@@ -37,14 +37,14 @@ class AnnouncementTest extends TestCase
 
     public function test_category_filter_toggles(): void
     {
-        Announcement::factory()->create(['title' => 'Exam timetable out', 'category' => 'Academic']);
+        Announcement::factory()->create(['title' => 'Exam timetable out', 'category' => 'Programmes']);
         Announcement::factory()->create(['title' => 'Gala night', 'category' => 'Events']);
 
         Livewire::test(AnnouncementList::class)
-            ->call('setCategory', 'Academic')
+            ->call('setCategory', 'Programmes')
             ->assertSee('Exam timetable out')
             ->assertDontSee('Gala night')
-            ->call('setCategory', 'Academic')
+            ->call('setCategory', 'Programmes')
             ->assertSee('Gala night');
     }
 

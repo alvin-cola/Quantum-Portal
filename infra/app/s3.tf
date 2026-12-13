@@ -93,7 +93,7 @@ resource "aws_s3_object" "error" {
   bucket       = aws_s3_bucket.resources.id
   key          = "error.html"
   content_type = "text/html"
-  content      = "<!doctype html><title>Not found</title><body style=\"background:#0b0712;color:#d48cff;font-family:sans-serif;padding:3rem\"><h1>404: resource not found</h1></body>"
+  content      = "<!doctype html><title>Quantum Minds | Not found</title><body style=\"background:#0b0712;color:#d48cff;font-family:sans-serif;padding:3rem\"><h1>This document is no longer available</h1><p>Please visit the Quantum Minds portal for current resources.</p></body>"
 }
 
 # ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@ ADMIN_EMAIL="$(param admin_email)"
 
 umask 077
 cat > "$SHARED/.env" <<ENV
-APP_NAME="Quantum Portal"
+APP_NAME="Quantum Minds"
 APP_ENV=production
 APP_KEY=$APP_KEY
 APP_DEBUG=false

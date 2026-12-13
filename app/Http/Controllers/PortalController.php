@@ -15,7 +15,9 @@ class PortalController extends Controller
     public function home()
     {
         return view('pages.home', [
-            'latest' => Announcement::published()->latestFirst()->limit(3)->get(),
+            'pinned' => Announcement::published()->where('is_pinned', true)->latest('published_at')->first(),
+            'latest' => Announcement::published()->latest('published_at')->limit(3)->get(),
+            'documents' => Document::latest()->limit(3)->get(),
             'stats' => [
                 'announcements' => Announcement::published()->count(),
                 'resources' => Document::count(),

@@ -1,11 +1,12 @@
 @extends('layouts.app')
 
-@section('title', 'Admin')
+@section('title', 'Dashboard')
+@section('noindex', true)
 
 @section('content')
     <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <h1 class="text-3xl font-semibold">Admin dashboard</h1>
+            <h1 class="text-3xl font-semibold">Dashboard</h1>
             <p class="mt-1">Signed in as {{ auth()->user()->email }}</p>
         </div>
         <form method="POST" action="{{ route('admin.logout') }}">
@@ -19,6 +20,7 @@
     @endif
 
     <div class="mt-8 grid gap-8 lg:grid-cols-2">
+        <livewire:admin.message-inbox />
         <livewire:admin.announcement-manager />
         <livewire:admin.document-manager />
     </div>

@@ -9,6 +9,7 @@ Route::get('/announcements/{announcement:slug}', [PortalController::class, 'anno
 Route::view('/resources', 'pages.resources')->name('resources.index');
 Route::get('/documents/{document}/download', [PortalController::class, 'download'])->name('documents.download');
 Route::view('/about', 'pages.about')->name('about');
+Route::view('/contact', 'pages.contact')->name('contact');
 Route::get('/health', [PortalController::class, 'health'])->name('health');
 
 Route::middleware('guest')->group(function () {

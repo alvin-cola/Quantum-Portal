@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Admin\AnnouncementManager;
 use App\Livewire\Admin\DocumentManager;
 use App\Livewire\Admin\LoginForm;
+use App\Livewire\Admin\MessageInbox;
 use App\Models\Announcement;
 use App\Models\Document;
 use App\Models\User;
@@ -21,6 +22,14 @@ class AdminTest extends TestCase
     public function test_guests_are_redirected_to_login(): void
     {
         $this->get('/admin')->assertRedirect(route('login'));
+    }
+
+    public function test_staff_login_page_is_reachable_but_not_indexed(): void
+    {
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertSee('Staff sign in')
+            ->assertSee('<meta name="robots" content="noindex, nofollow">', false);
     }
 
     public function test_admin_can_log_in(): void
@@ -54,6 +63,7 @@ class AdminTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->get('/admin')
             ->assertOk()
+            ->assertSeeLivewire(MessageInbox::class)
             ->assertSeeLivewire(AnnouncementManager::class)
             ->assertSeeLivewire(DocumentManager::class);
     }

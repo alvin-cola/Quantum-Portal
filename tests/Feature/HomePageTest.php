@@ -14,8 +14,9 @@ class HomePageTest extends TestCase
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('One place for every')
-            ->assertSee('Read announcements')
+            ->assertSee('Quantum Minds')
+            ->assertSee(config('portal.tagline'))
+            ->assertSee('Latest announcements')
             ->assertSee('Browse resources');
     }
 
@@ -30,21 +31,43 @@ class HomePageTest extends TestCase
             ->assertDontSee('Hidden draft notice');
     }
 
-    public function test_every_page_shows_the_build_identifier(): void
+    public function test_pinned_announcement_is_highlighted_on_homepage(): void
+    {
+        Announcement::factory()->pinned()->create(['title' => 'Office closed on Friday']);
+
+        $this->get('/')->assertOk()->assertSeeInOrder(['Notice', 'Office closed on Friday']);
+    }
+
+    public function test_build_identifier_is_in_page_metadata_but_not_visible(): void
     {
         config(['portal.version' => '9.9.9', 'portal.build_sha' => 'abc1234def']);
 
-        foreach (['/', '/announcements', '/resources', '/about'] as $url) {
-            $this->get($url)->assertOk()->assertSee('v9.9.9')->assertSee('abc1234');
+        foreach (['/', '/announcements', '/resources', '/about', '/contact'] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertSee('<meta name="build-sha" content="abc1234def">', false)
+                ->assertDontSee('v9.9.9')
+                ->assertDontSee('AWS')
+                ->assertDontSee('Amazon');
         }
     }
 
-    public function test_navigation_links_are_present(): void
+    public function test_navigation_shows_public_pages_and_hides_staff_login(): void
     {
         $this->get('/')
             ->assertSee(route('announcements.index'))
             ->assertSee(route('resources.index'))
             ->assertSee(route('about'))
-            ->assertSee(route('login'));
+            ->assertSee(route('contact'))
+            ->assertDontSee(route('login'))
+            ->assertDontSee('Dashboard');
+    }
+
+    public function test_about_page_shows_mission_and_values(): void
+    {
+        $this->get('/about')
+            ->assertOk()
+            ->assertSee(config('portal.mission'))
+            ->assertSee('Our values');
     }
 }

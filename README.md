@@ -1,6 +1,6 @@
-# Quantum Portal: cloud-hosted organisation portal
+# Quantum Minds portal
 
-CNW 2203 Cloud Computing project. A small organisation publishes **announcements** and **downloadable resources** to its members through a web portal. The portal is hosted on **AWS**, its infrastructure is defined in **Terraform**, and every change is tested and deployed by **GitHub Actions** using **OIDC** (no AWS access keys anywhere).
+CNW 2203 Cloud Computing project. **Quantum Minds** publishes **announcements**, **downloadable resources** and receives **contact messages** through this web portal. The portal is hosted on **AWS**, its infrastructure is defined in **Terraform**, and every change is tested and deployed by **GitHub Actions** using **OIDC** (no AWS access keys anywhere).
 
 | | |
 |---|---|
@@ -13,8 +13,11 @@ CNW 2203 Cloud Computing project. A small organisation publishes **announcements
 1. **Homepage:** explains what the portal is for and shows the latest announcements, counts and the live build.
 2. **Announcements:** Livewire list with live search, category filters, pinning and pagination. Each announcement has its own page.
 3. **Resources library:** documents stored in the S3 website bucket, searchable and filterable by type.
-4. **Admin dashboard:** rate-limited login. Admins publish, pin, unpublish and delete announcements, and upload or delete files (10 MB max, file types restricted). Form fields are validated as the admin types.
-5. **Build identifier:** every page footer and `/health` show `v1.0.<run number>` and the commit SHA, so you can confirm each deployment.
+4. **About and Contact:** mission, vision and values, plus a validated, rate-limited contact form.
+5. **Staff dashboard (hidden):** not linked from the public site and marked `noindex`. Reached at `/admin/login`. Staff read contact messages, publish, pin and delete announcements, and upload or delete files (10 MB max, file types restricted).
+6. **Build identifier:** not shown to visitors. Every page carries `<meta name="build-sha">`, and `/health` returns the version and commit SHA. The pipeline's smoke test uses these to prove each deployment went live.
+
+Organisation text (tagline, mission, values, contact details) lives in `config/portal.php` and the `PORTAL_*` keys in `.env`.
 
 Interface: dark theme with a **neon purple** (`#B026FF`) accent, built in Tailwind CSS 4. It is responsive, with a mobile menu powered by Alpine.js, which ships with Livewire.
 

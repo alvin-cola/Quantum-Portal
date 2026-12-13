@@ -94,12 +94,12 @@ data "aws_iam_policy_document" "github_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Only this repository, and only its deploy branch or its pull requests.
-    condition {
+    # Only this repository: its deploy branch, its production environment, or its pull requests.    condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
         "repo:${local.repo}:ref:refs/heads/${var.deploy_branch}",
+        "repo:${local.repo}:environment:production",
         "repo:${local.repo}:pull_request",
       ]
     }

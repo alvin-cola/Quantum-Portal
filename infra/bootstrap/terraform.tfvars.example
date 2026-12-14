@@ -1,5 +1,8 @@
-# Copy to terraform.tfvars and fill in your GitHub details.
-aws_region   = "eu-west-1"
-project      = "quantum-portal"
-github_owner = "your-github-username"
-github_repo  = "cloud-portal"
+# Copy to terraform.tfvars and fill in your own values.
+# Find the numeric IDs with: gh api repos/<owner>/<repo> --jq '.owner.id, .id'
+aws_region      = "eu-north-1"
+project         = "quantum-portal"
+github_owner    = "alvin-cola"
+github_repo     = "Quantum-Portal"
+github_owner_id = "181332548"
+github_repo_id  = "1494253773"

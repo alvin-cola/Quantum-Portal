@@ -1,47 +1,68 @@
 # Quantum Minds portal
 
-CNW 2203 Cloud Computing project. **Quantum Minds** publishes **announcements**, **downloadable resources** and receives **contact messages** through this web portal. The portal is hosted on **AWS**, its infrastructure is defined in **Terraform**, and every change is tested and deployed by **GitHub Actions** using **OIDC** (no AWS access keys anywhere).
+**CNW 2203 Cloud Computing project examination (September – December 2026)**
 
 | | |
 |---|---|
-| Live portal | `https://<id>.cloudfront.net` (Terraform output `app_url`) |
-| S3 resources website | `http://<bucket>.s3-website-<region>.amazonaws.com` (output `resources_website_url`) |
-| Health / build check | `http://<elastic-ip>/health` |
+| Student | Akandwanaho Alvin |
+| Registration number | SEP24/BCS/4675U/H |
+| Programme | BSc Computer Science (Year 3, Semester 2) |
+| Lecturer | Timothy Kivumbi |
+
+**Quantum Minds** uses this web portal to publish **announcements** and **downloadable resources**, and to receive **contact messages**. The portal runs on **Amazon Web Services**. Its infrastructure is defined in **Terraform**, and **GitHub Actions** tests and deploys every change, signing in to AWS through **OpenID Connect (OIDC)**, so there are no AWS access keys anywhere.
+
+## Live links
+
+| | Link |
+|---|---|
+| **Portal (HTTPS)** | https://d3o4kwytb4c2ij.cloudfront.net |
+| Health and build check | https://d3o4kwytb4c2ij.cloudfront.net/health |
+| S3 static website (resources bucket) | http://quantum-portal-resources-062505871610.s3-website.eu-north-1.amazonaws.com |
+| Origin web server (EC2, HTTP) | http://13.60.150.40 |
+| Source code | https://github.com/alvin-cola/Quantum-Portal |
+| CI/CD runs | https://github.com/alvin-cola/Quantum-Portal/actions |
+| Deploy workflow | https://github.com/alvin-cola/Quantum-Portal/blob/main/.github/workflows/deploy.yml |
+| CI workflow | https://github.com/alvin-cola/Quantum-Portal/blob/main/.github/workflows/ci.yml |
+| Runbook | [docs/RUNBOOK.md](docs/RUNBOOK.md) |
+
+Region: **eu-north-1 (Stockholm)**. The S3 website endpoint only supports HTTP, because AWS doesn't offer HTTPS on website endpoints. The HTTPS portal serves the same documents under `/documents/`.
 
 ## Features
 
-1. **Homepage:** explains what the portal is for and shows the latest announcements, counts and the live build.
-2. **Announcements:** Livewire list with live search, category filters, pinning and pagination. Each announcement has its own page.
-3. **Resources library:** documents stored in the S3 website bucket, searchable and filterable by type.
+1. **Homepage:** explains what Quantum Minds and the portal are for, and shows a pinned notice, the latest announcements, new resources and the organisation's values.
+2. **Announcements:** a Livewire list with live search, category filters, pinning and pagination. Each announcement has its own page.
+3. **Resources library:** documents stored in Amazon S3 and delivered through CloudFront, searchable and filterable by type.
 4. **About and Contact:** mission, vision and values, plus a validated, rate-limited contact form.
-5. **Staff dashboard (hidden):** not linked from the public site and marked `noindex`. Reached at `/admin/login`. Staff read contact messages, publish, pin and delete announcements, and upload or delete files (10 MB max, file types restricted).
-6. **Build identifier:** not shown to visitors. Every page carries `<meta name="build-sha">`, and `/health` returns the version and commit SHA. The pipeline's smoke test uses these to prove each deployment went live.
+5. **Staff dashboard (hidden):** not linked from the public site and marked `noindex`. Staff sign in at `/admin/login`, read contact messages, publish, pin and delete announcements, and upload or delete files (10 MB max, file types restricted).
+6. **Build identifier:** not shown to visitors. Every page carries `<meta name="build-sha">`, and [`/health`](https://d3o4kwytb4c2ij.cloudfront.net/health) returns the version (`1.0.<run number>`) and the commit SHA. The pipeline's smoke test uses these to prove that each deployment went live.
 
-Organisation text (tagline, mission, values, contact details) lives in `config/portal.php` and the `PORTAL_*` keys in `.env`.
+Organisation text (tagline, mission, values, contact details) lives in [`config/portal.php`](config/portal.php) and the `PORTAL_*` keys in `.env`.
 
-Interface: dark theme with a **neon purple** (`#B026FF`) accent, built in Tailwind CSS 4. It is responsive, with a mobile menu powered by Alpine.js, which ships with Livewire.
+The interface uses a dark theme with a **neon purple** (`#B026FF`) accent, built in Tailwind CSS 4. It is responsive, with a mobile menu powered by Alpine.js, which ships with Livewire.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     Dev[Developer] -->|git push / PR| Repo[GitHub repository]
-    Repo --> GHA[GitHub Actions]
-    GHA -->|OIDC token| IAM[IAM role<br/>short-lived credentials]
+    Repo --> GHA[GitHub Actions<br/>CI + CD]
+    GHA -->|OIDC token| IAM[IAM role<br/>1-hour credentials]
     GHA --> TF[Terraform plan/apply]
     TF --> State[(S3 state bucket<br/>encrypted, versioned, locked)]
-    subgraph AWS
+    subgraph AWS [AWS eu-north-1]
+        CF[CloudFront<br/>HTTPS]
         EC2[EC2 t3.micro<br/>Nginx + PHP 8.3<br/>Laravel + Livewire + SQLite]
-        S3W[S3 website bucket<br/>resources + status page]
+        S3W[S3 resources bucket<br/>static website hosting]
         S3A[S3 artifacts bucket<br/>private releases]
-        SSM[SSM Parameter Store<br/>APP_KEY, admin password]
+        SSM[SSM Parameter Store<br/>+ Run Command]
     end
-    TF --> EC2 & S3W & S3A & SSM
+    TF --> CF & EC2 & S3W & S3A & SSM
     GHA -->|upload release| S3A
     GHA -->|SSM Run Command, no SSH| EC2
-    EC2 --> S3W
-    Users[Portal users] -->|HTTP| EC2
-    Users --> S3W
+    Users[Visitors] -->|HTTPS| CF
+    CF -->|pages, forms| EC2
+    CF -->|/documents/*| S3W
+    EC2 -->|uploads| S3W
 ```
 
 **Why each service was chosen**
@@ -54,20 +75,21 @@ flowchart LR
 | S3 private artifacts bucket | Holds versioned release bundles that the server downloads. Old releases expire after 14 days. |
 | SSM Run Command | Deploys without SSH. Port 22 stays closed and no SSH keys are stored. Every command is logged by AWS. |
 | SSM Parameter Store | Secrets (APP_KEY, admin password) are generated by Terraform and stored encrypted, never in Git. |
-| SQLite | No database server to pay for. The file lives on the instance's encrypted EBS volume. RDS is the upgrade path. |
+| SQLite | No database server to pay for. The file lives on the instance's encrypted EBS volume. Amazon RDS is the upgrade path. |
 | Terraform | Declarative, repeatable infrastructure with a plan you can review before every change. |
-| GitHub Actions and OIDC | CI and CD live next to the code. OIDC credentials expire after an hour and only work for this repository's `main` branch and its pull requests. |
+| GitHub Actions and OIDC | CI and CD live next to the code. OIDC credentials expire after an hour and work only for this repository. |
 
 ## Repository structure
 
 ```
-app/Livewire/            Livewire components (AnnouncementList, DocumentLibrary, Admin/*)
-app/Http/Controllers/    PortalController (home, show, health, logout)
+app/Livewire/            Livewire components (AnnouncementList, DocumentLibrary, ContactForm, Admin/*)
+app/Http/                PortalController, DetectCloudFrontHttps middleware
+config/portal.php        Organisation text and settings
 resources/views/         Blade layouts, pages and component views (neon theme)
 resources/css/app.css    Tailwind theme tokens and neon components
-tests/                   PHPUnit feature and unit tests
+tests/                   PHPUnit feature and unit tests (32 tests)
 infra/bootstrap/         One-time stack: state bucket, OIDC provider, GitHub IAM role
-infra/app/               Main stack: EC2, security group, EIP, S3 buckets, IAM, SSM
+infra/app/               Main stack: EC2, security group, EIP, S3 buckets, CloudFront, IAM, SSM
 deploy/remote-deploy.sh  Runs on the server through SSM to activate a release
 .github/workflows/       ci.yml (verify) and deploy.yml (provision and deploy)
 docs/RUNBOOK.md          Step-by-step setup and evidence checklist
@@ -78,41 +100,47 @@ docs/RUNBOOK.md          Step-by-step setup and evidence checklist
 Needs PHP 8.3+, Composer and Node 22.
 
 ```bash
+git clone https://github.com/alvin-cola/Quantum-Portal.git
+cd Quantum-Portal
 composer install
 cp .env.example .env
 php artisan key:generate
 touch database/database.sqlite
-php artisan migrate --seed          # admin login: values of ADMIN_EMAIL / ADMIN_PASSWORD in .env
+php artisan migrate --seed          # admin login: ADMIN_EMAIL / ADMIN_PASSWORD from .env
 npm install && npm run build
 php artisan serve                   # http://localhost:8000
 php artisan test                    # run the test suite
 ```
 
+`composer.json` pins the platform to PHP 8.3, so the lock file matches the CI runners and the EC2 server, even when you develop on a newer PHP.
+
 ## Deploy to AWS (reproduce)
 
 Full detail is in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
-1. **Bootstrap, run once on your laptop with admin credentials:**
+1. **Bootstrap, run once from a laptop with AWS admin credentials:**
    ```bash
    cd infra/bootstrap
-   cp terraform.tfvars.example terraform.tfvars   # set github_owner / github_repo
+   cp terraform.tfvars.example terraform.tfvars
+   # set aws_region, github_owner, github_repo, github_owner_id, github_repo_id
    terraform init && terraform apply
    ```
-2. **Add three repository variables** (Settings → Secrets and variables → Actions → Variables): `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET`, taken from the bootstrap outputs. **No secrets are needed.**
-3. **Push to `main`.** The `Deploy` workflow runs CI, then `terraform apply`, then builds and uploads the release, deploys it through SSM and smoke-tests `/health`.
+   You can find the numeric owner and repository IDs with `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`. GitHub includes them in the OIDC subject claim.
+2. **Add three repository variables** under Settings → Secrets and variables → Actions → **Variables**: `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET`, from the bootstrap outputs. **No secrets are needed.**
+3. **Push to `main`.** The [Deploy workflow](https://github.com/alvin-cola/Quantum-Portal/actions/workflows/deploy.yml) runs CI, then `terraform apply`, then builds and uploads the release, deploys it through SSM and smoke-tests `/health`.
 4. **Get the admin password:**
    ```bash
-   aws ssm get-parameter --with-decryption --name /quantum-portal/prod/admin_password --query Parameter.Value --output text
+   aws ssm get-parameter --region eu-north-1 --with-decryption --name /quantum-portal/prod/admin_password --query Parameter.Value --output text
    ```
 
 ## CI/CD pipeline
 
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | Every PR and every push to other branches; also called by deploy | checkout → composer install → Pint style check → PHPUnit → npm build → `terraform fmt -check` → `terraform validate` (both stacks) → `terraform plan` (through OIDC) |
-| `deploy.yml` | Push or merge to `main` | CI (above) → OIDC login → `terraform init/plan/apply` → build release → upload to S3 → SSM deploy → publish S3 status page → smoke test that `/health` reports this commit |
+| [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to other branches; also called by deploy | checkout → composer install → Pint style check → PHPUnit → npm build → `terraform fmt -check` → `terraform validate` (both stacks) → `terraform plan` (through OIDC) |
+| [`deploy.yml`](.github/workflows/deploy.yml) | Push or merge to `main` | CI (above) → OIDC login → `terraform init/plan/apply` → build release → upload to S3 → SSM deploy → publish S3 status page → smoke test that `/health` reports this commit |
 
-**If a step fails:** GitHub Actions stops the job at the first non-zero exit code. Every later job uses `needs:`, so a failed test or failed Terraform validation means **nothing is applied or deployed** and the live site keeps running the last good release. On the server, `remote-deploy.sh` only switches the `current` symlink once migrations and caching succeed, so a failure there also leaves the previous release serving traffic.
+**If a step fails:** GitHub Actions stops the job at the first non-zero exit code. Every later job uses `needs:`, so a failed test or failed Terraform validation means **nothing is applied or deployed**, and the live site keeps running the last good release. On the server, `remote-deploy.sh` only switches the `current` symlink once migrations and caching succeed, so a failure there also leaves the previous release serving traffic.
 
 ## Terraform commands
 
@@ -121,25 +149,26 @@ Full detail is in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 | `terraform fmt -recursive` | Rewrites files into the standard style (`-check` fails CI if anything is unformatted) |
 | `terraform init` | Downloads providers and connects to the S3 state backend |
 | `terraform validate` | Checks syntax, references and types without touching AWS |
-| `terraform plan` | Compares code with real infrastructure and state, and shows what would change |
+| `terraform plan` | Compares the code with real infrastructure and state, and shows what would change |
 | `terraform apply` | Makes the changes shown in the plan and records them in state |
-| `terraform output` | Prints values such as the app URL and bucket names |
+| `terraform output` | Prints values such as the portal URL and bucket names |
 
-**State management:** Terraform's state file maps the code to real AWS resource IDs and holds attribute values, including **secrets** (the generated admin password and APP_KEY). It is therefore stored in a **private, encrypted, versioned S3 bucket** that only accepts TLS and uses **S3-native locking** (`use_lockfile`) so two runs can't change it at once. `*.tfstate` is listed in `.gitignore` and is never committed: a public state file would leak secrets and the full infrastructure layout, and local copies would drift between team members.
+**State management:** Terraform's state file maps the code to real AWS resource IDs and holds attribute values, including **secrets** (the generated admin password and APP_KEY). It is therefore stored in a **private, encrypted, versioned S3 bucket** that only accepts TLS, and uses **S3-native locking** (`use_lockfile`) so two runs can't change it at once. `*.tfstate` is listed in `.gitignore` and is never committed: a public state file would leak secrets and the full infrastructure layout, and local copies would drift between team members.
 
 ## Security summary
 
-- GitHub authenticates to AWS through OIDC. The role trusts only `repo:<owner>/<repo>` on `main` and its pull requests, and the credentials last one hour.
-- The pipeline role is scoped to project-named buckets, roles and parameters. It is explicitly denied from deleting the state bucket.
+- GitHub authenticates to AWS through OIDC. The role trusts only this repository (matched by name and by its immutable numeric IDs) on `main`, its `production` environment and its pull requests. Credentials last one hour.
+- The pipeline role is scoped to project-named buckets, roles and parameters, and is explicitly denied from deleting the state bucket.
+- Visitors reach the portal over HTTPS (TLS) through CloudFront, and plain HTTP is redirected.
 - The web server has no SSH: its security group only allows port 80, and IMDSv2 is required.
 - EBS volumes and S3 buckets are encrypted. The artifacts and state buckets block all public access.
-- Admin login is rate-limited (5 tries a minute). Uploads are limited by type and size. Livewire includes CSRF protection.
+- The staff area is unlinked and `noindex`. Login is rate-limited (5 tries a minute), the contact form is rate-limited, uploads are limited by type and size, and Livewire includes CSRF protection.
 
 ## Cost
 
-Expected monthly cost is about **US$0 to $10**, covered by AWS free-tier credits: one t3.micro, 12 GB of gp3, one Elastic IP (charged while attached), and S3 and SSM at minimal usage. Run `terraform destroy` in `infra/app` after grading to stop all charges.
+Expected monthly cost is about **US$0 to $10**, largely covered by AWS free-tier credits: one t3.micro, 12 GB of gp3, one public IPv4 address (Elastic IP), CloudFront (free tier covers 1 TB of transfer), and S3 and SSM at minimal usage. Run `terraform destroy` in `infra/app` after grading to stop all charges.
 
 ## Acknowledgements
 
-- Laravel, Livewire, Tailwind CSS, Terraform AWS provider, and the official GitHub Actions used in the workflows (`actions/checkout`, `aws-actions/configure-aws-credentials`, `hashicorp/setup-terraform`, `shivammathur/setup-php`, `actions/setup-node`).
-- AI assistance: Claude (Anthropic) helped scaffold the code, Terraform and workflows. All of it was reviewed, run and tested by the author. *(Update this section to match your university's acknowledgement format.)*
+- Laravel, Livewire, Tailwind CSS, Terraform and the Terraform AWS provider, and the official GitHub Actions used in the workflows (`actions/checkout`, `aws-actions/configure-aws-credentials`, `hashicorp/setup-terraform`, `shivammathur/setup-php`, `actions/setup-node`).
+- AI assistance: Claude (Anthropic) was used to help scaffold the application code, Terraform configuration and workflows, and to help diagnose deployment issues. The author reviewed, ran, tested and deployed all of it.

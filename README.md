@@ -4,7 +4,7 @@ CNW 2203 Cloud Computing project. **Quantum Minds** publishes **announcements**,
 
 | | |
 |---|---|
-| Live portal | `http://<elastic-ip>` (Terraform output `app_url`) |
+| Live portal | `https://<id>.cloudfront.net` (Terraform output `app_url`) |
 | S3 resources website | `http://<bucket>.s3-website-<region>.amazonaws.com` (output `resources_website_url`) |
 | Health / build check | `http://<elastic-ip>/health` |
 
@@ -49,6 +49,7 @@ flowchart LR
 | Choice | Reason |
 |---|---|
 | EC2 (t3.micro) | Livewire needs a PHP server running all the time. One small instance is the cheapest option and fits free-tier credits. |
+| CloudFront | One HTTPS address for the whole portal, with a free AWS certificate. Caches documents and assets at the edge, and redirects HTTP to HTTPS. |
 | S3 static website hosting | Very cheap, very durable storage for public files. Downloads don't load the web server. |
 | S3 private artifacts bucket | Holds versioned release bundles that the server downloads. Old releases expire after 14 days. |
 | SSM Run Command | Deploys without SSH. Port 22 stays closed and no SSH keys are stored. Every command is logged by AWS. |

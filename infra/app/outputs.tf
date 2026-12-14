@@ -1,6 +1,16 @@
 output "app_url" {
-  description = "Public URL of the Laravel portal."
+  description = "Public HTTPS URL of the portal (CloudFront). Share this one."
+  value       = "https://${aws_cloudfront_distribution.portal.domain_name}"
+}
+
+output "origin_url" {
+  description = "Direct HTTP address of the EC2 web server (origin behind CloudFront)."
   value       = "http://${aws_eip.web.public_ip}"
+}
+
+output "cloudfront_distribution_id" {
+  description = "CloudFront distribution id."
+  value       = aws_cloudfront_distribution.portal.id
 }
 
 output "resources_website_url" {

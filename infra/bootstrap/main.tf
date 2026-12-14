@@ -119,6 +119,15 @@ resource "aws_iam_role" "github_actions" {
 }
 
 data "aws_iam_policy_document" "github_permissions" {
+  statement {
+    sid = "CloudFront"
+    actions = [
+      "cloudfront:Get*", "cloudfront:List*",
+      "cloudfront:CreateDistribution", "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution",
+      "cloudfront:TagResource", "cloudfront:UntagResource", "cloudfront:CreateInvalidation",
+    ]
+    resources = ["*"]
+  }
   # Terraform state: read/write only inside the state bucket.
   statement {
     sid       = "StateBucketList"

@@ -158,7 +158,7 @@ jobs:
             "\$AWS s3 cp s3://$ARTIFACTS_BUCKET/releases/$SHA.tgz /tmp/release-$SHA.tgz --region $AWS_REGION",
             "tar -xzf /tmp/release-$SHA.tgz -C $RELEASE_DIR",
             "rm -f /tmp/release-$SHA.tgz",
-            "bash $RELEASE_DIR/deploy/remote-deploy.sh $RELEASE_DIR $SHA $VERSION $APP_URL $RESOURCES_BUCKET $WEBSITE_URL $PARAM_PREFIX $AWS_REGION"
+            "bash $RELEASE_DIR/deploy/remote-deploy.sh $RELEASE_DIR $SHA $VERSION $APP_URL $RESOURCES_BUCKET $APP_URL $PARAM_PREFIX $AWS_REGION"
           ]}
           JSON
           COMMAND_ID="$(aws ssm send-command \
@@ -203,7 +203,7 @@ jobs:
       - name: Live /health must report this commit
         run: |
           EXPECTED="${GITHUB_SHA::7}"
-          for i in $(seq 1 20); do
+          for i in $(seq 1 30); do
             BODY="$(curl -fsS "$APP_URL/health" || true)"
             echo "attempt $i: $BODY"
             if echo "$BODY" | grep -q "\"build_sha\":\"$EXPECTED\""; then
@@ -226,7 +226,7 @@ jobs:
         run: |
           {
             echo "## Deployed ${GITHUB_SHA::7}"
-            echo "- Portal: $APP_URL"
+            echo "- Portal (HTTPS, CloudFront): $APP_URL"
             echo "- S3 website: $WEBSITE_URL"
             echo "- Health: $APP_URL/health"
           } >> "$GITHUB_STEP_SUMMARY"
